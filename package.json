@@ -1,0 +1,16 @@
+{
+  "name": "aionic",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Aionic office suite. Shared core, feature modules, and desktop shell.",
+  "workspaces": [
+    "core",
+    "modules/*",
+    "shell"
+  ],
+  "scripts": {
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present",
+    "dev:cheatsheet": "npm run tauri dev -w shell"
+  }
+}
