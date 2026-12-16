@@ -42,7 +42,7 @@ button, select, input, textarea { font: inherit; }
 .ed-spacer { flex: 1; }
 .ed-sep { width: 1px; height: 22px; background: var(--border); margin: 0 4px; }
 
-.ed-body { display: grid; grid-template-columns: 300px 1fr; min-height: 0; }
+.ed-body { display: grid; grid-template-columns: clamp(320px, 25vw, 400px) 1fr; min-height: 0; }
 
 /* ---------- Buttons ---------- */
 .ed-btn {

@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+
 import { Undo2, Redo2, Trash2, Eye, Save, FolderOpen, FileDown, ZoomIn, ZoomOut, Type, List, Table2, Code2, ListOrdered, AlertTriangle, Box, X, LayoutGrid, SlidersHorizontal, MousePointer2, ArrowUp, ArrowDown, Plus, Copy, ChevronLeft, ChevronRight, GitBranch, Layers } from "lucide-react";
 import { useStore, type Store } from "../lib/store";
 import * as edit from "../commands/edit";
 import { findBlock, findPageOf } from "../commands/edit";
-import { makeByKind, makeContainer, type LeafKind } from "../lib/blocks";
+import { makeByKind, makeContainer, makeLeaf, type LeafKind } from "../lib/blocks";
 import { buildStandaloneHtml } from "../export/html";
 import { TEMPLATES, buildTemplate } from "../lib/templates";
 import { contrastIssues } from "../lib/contrast";
 import { flowPages, flowPagesCommand } from "../lib/paginate";
-import type { Block, Cheatsheet, FlowchartBlock } from "../schema/cheatsheet";
-import { FlowCommit } from "./FlowCanvas";
+import type { Block, Cheatsheet, FlowchartBlock, Leaf } from "../schema/cheatsheet";
+import { FlowActions } from "./FlowCanvas";
+import { FlowEditor } from "./FlowEditor";
+import { pageVars } from "../lib/theme";
 import { Canvas, type Selection } from "./Canvas";
 import { Inspector } from "./Inspector";
 import { Design } from "./Design";
@@ -129,7 +132,7 @@ export function Editor({ store, onOpen, onSave, onExport }: EditorProps) {
       if (!(e.ctrlKey || e.metaKey)) return;
       const key = e.key.toLowerCase();
       const typing = (e.target as HTMLElement)?.matches?.("input, textarea, select");
-      if (typing) return;
+      if (typing || modalOpen.current) return;
       if (key === "z" && !e.shiftKey) { e.preventDefault(); skipAutoFlow.current = true; store.undo(); }
       if (key === "y" || (key === "z" && e.shiftKey)) { e.preventDefault(); skipAutoFlow.current = true; store.redo(); }
     };
@@ -151,17 +154,39 @@ export function Editor({ store, onOpen, onSave, onExport }: EditorProps) {
     return c.id;
   };
 
-  /** Blocks go into the selected container (or its parent), otherwise into a new container. */
-  const addLeaf = (kind: LeafKind) => {
+  /** Put a block into the selected container (or its parent), otherwise into a new container. */
+  const placeLeaf = (leaf: Leaf) => {
     let parentId: string | undefined;
     if (selectedBlock) {
       parentId = selectedBlock.type === "container" ? selectedBlock.id : edit.findParentContainerId(sheet, selectedBlock.id);
     }
     parentId ??= addContainer();
-    const leaf = makeByKind(kind);
     const owner = findPageOf(sheet, parentId) ?? activePage.id;
     store.dispatch(edit.addChildCommand(owner, parentId, leaf));
     select({ kind: "block", id: leaf.id });
+  };
+
+  const addLeaf = (kind: LeafKind) => placeLeaf(makeByKind(kind));
+
+  /** Flowchart editor and right-click menu state. */
+  const [flowEditor, setFlowEditor] = useState<{ mode: "new" | "edit"; block: FlowchartBlock } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; flowId?: string } | null>(null);
+  const modalOpen = useRef(false);
+  modalOpen.current = flowEditor !== null;
+
+  const openNewFlow = () => { setMenu(null); setFlowEditor({ mode: "new", block: makeLeaf.flowchart() }); };
+  const openEditFlow = (id: string) => {
+    const block = findBlock(sheet, id);
+    setMenu(null);
+    if (block?.type === "flowchart") setFlowEditor({ mode: "edit", block });
+  };
+  const openMenu = (x: number, y: number, flowId?: string) => setMenu({ x, y, flowId });
+
+  /** Edited flowcharts replace the old one. New ones go into the selected container, as one undo step. */
+  const finishFlow = (block: FlowchartBlock) => {
+    if (flowEditor?.mode === "edit") commitFlow(block);
+    else placeLeaf(block);
+    setFlowEditor(null);
   };
 
   const deleteSelected = () => {
@@ -277,7 +302,7 @@ export function Editor({ store, onOpen, onSave, onExport }: EditorProps) {
                 <div className="ed-section-title">Blocks</div>
                 <div className="ed-palette">
                   {BLOCKS.map((b) => (
-                    <button key={b.kind} className="ed-card" onClick={() => addLeaf(b.kind)}>
+                    <button key={b.kind} className="ed-card" onClick={() => (b.kind === "flowchart" ? openNewFlow() : addLeaf(b.kind))}>
                       <span className="ed-card-icon">{b.icon}</span>
                       <span className="ed-card-label">{b.label}</span>
                       <span className="ed-card-hint">{b.hint}</span>
@@ -325,15 +350,16 @@ export function Editor({ store, onOpen, onSave, onExport }: EditorProps) {
             <span style={{ fontSize: 12, color: "var(--muted)", marginLeft: 8 }}>{sheet.meta.code || "No code"} · {sheet.meta.category || "Uncategorised"}</span>
           </div>
 
-          <div className="ed-stage" ref={stageRef} onScroll={onScroll}>
-            <FlowCommit.Provider value={commitFlow}>
+          <div className="ed-stage" ref={stageRef} onScroll={onScroll}
+            onContextMenu={(e) => { e.preventDefault(); openMenu(e.clientX, e.clientY); }}>
+            <FlowActions.Provider value={{ commit: commitFlow, menu: openMenu, edit: openEditFlow }}>
             {sheet.pages.map((p, i) => (
               <div key={p.id} ref={(el) => { if (el) pageRefs.current.set(p.id, el); else pageRefs.current.delete(p.id); }}>
                 <Canvas sheet={sheet} page={p} selection={selection} onSelect={select} zoom={zoom}
                   pageNumber={sheet.header.firstNumber + i} />
               </div>
             ))}
-            </FlowCommit.Provider>
+            </FlowActions.Provider>
             <div style={{ textAlign: "center", padding: "0 0 40px" }}>
               <button className="ed-btn" onClick={addPage}><Plus size={14} />Add a page</button>
             </div>
@@ -353,6 +379,28 @@ export function Editor({ store, onOpen, onSave, onExport }: EditorProps) {
         {contrastWarnings > 0 && <span style={{ color: "#fca5a5" }}>{contrastWarnings} contrast warning{contrastWarnings === 1 ? "" : "s"}</span>}
         <span style={{ marginLeft: "auto" }}>Schema {sheet.schemaVersion}</span>
       </footer>
+
+      {menu && (
+        <div style={{ position: "fixed", inset: 0, zIndex: 55 }} onMouseDown={() => setMenu(null)}
+          onContextMenu={(e) => { e.preventDefault(); setMenu(null); }}>
+          <div role="menu" onMouseDown={(e) => e.stopPropagation()}
+            style={{ position: "fixed", left: menu.x, top: menu.y, minWidth: 190, padding: 4, background: "var(--panel-2)",
+              border: "1px solid var(--border)", borderRadius: 8, boxShadow: "0 10px 30px rgba(0,0,0,.45)" }}>
+            {menu.flowId && (
+              <button role="menuitem" className="ed-btn ed-btn--ghost" style={{ width: "100%", justifyContent: "flex-start" }}
+                onClick={() => openEditFlow(menu.flowId!)}>Edit flowchart</button>
+            )}
+            <button role="menuitem" className="ed-btn ed-btn--ghost" style={{ width: "100%", justifyContent: "flex-start" }} onClick={openNewFlow}>
+              New flowchart
+            </button>
+          </div>
+        </div>
+      )}
+
+      {flowEditor && (
+        <FlowEditor initial={flowEditor.block} mode={flowEditor.mode} vars={pageVars(sheet, activePage)} paper={activePage.settings.background}
+          onCancel={() => setFlowEditor(null)} onSave={finishFlow} />
+      )}
 
       {toast && <div className="ed-toast" role="status">{toast}</div>}
 

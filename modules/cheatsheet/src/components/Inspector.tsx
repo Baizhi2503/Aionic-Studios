@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import { useContext, useState, type ReactNode } from "react";
+import { FlowActions } from "./FlowCanvas";
 import type { Cheatsheet, Page, Container, TextBlock, CodeBlock, TableBlock, CalloutBlock, StepsBlock, FlowchartBlock, FlowNodeKind } from "../schema/cheatsheet";
 import * as edit from "../commands/edit";
 import type { Store } from "../lib/store";
@@ -64,7 +65,7 @@ export function Inspector({ sheet, selection, store }: { sheet: Cheatsheet; sele
       {block.type === "table" && <TableInspector b={block} apply={apply} />}
       {block.type === "callout" && <CalloutInspector b={block} apply={apply} />}
       {block.type === "steps" && <StepsInspector b={block} apply={apply} />}
-      {block.type === "flowchart" && <FlowInspector b={block} apply={apply} />}
+      {block.type === "flowchart" && <FlowSummary b={block} />}
       {(() => {
         const issue = contrastIssues(sheet).find((i) => i.blockId === block.id);
         return issue ? (
@@ -195,10 +196,21 @@ function CalloutInspector({ b, apply }: { b: CalloutBlock; apply(bl: Block): voi
   );
 }
 
+/** Sidebar entry for a flowchart. Editing happens in the flowchart editor, which has room for it. */
+function FlowSummary({ b }: { b: FlowchartBlock }) {
+  const actions = useContext(FlowActions);
+  return (
+    <>
+      <div style={{ color: "#9ca3af", fontSize: 12, marginBottom: 10 }}>{b.nodes.length} nodes · {b.edges.length} connections</div>
+      <button style={{ ...input, width: "100%", padding: "8px" }} onClick={() => actions.edit(b.id)}>Edit flowchart…</button>
+    </>
+  );
+}
+
 const FLOW_KINDS: FlowNodeKind[] = ["start", "process", "decision", "alert", "end"];
 
-/** Flowchart editor: nodes and edges as rows. Layout is automatic, so there is nothing to drag. */
-function FlowInspector({ b, apply }: { b: FlowchartBlock; apply(bl: Block): void }) {
+/** Flowchart controls: size, accent, nodes and connections as rows. Used by the flowchart editor. */
+export function FlowInspector({ b, apply }: { b: FlowchartBlock; apply(bl: Block): void }) {
   const s = b.style;
   const label = (text: string) => <div style={{ color: "#9ca3af", fontSize: 12, margin: "12px 0 6px" }}>{text}</div>;
   const nodeName = (id: string) => b.nodes.find((n) => n.id === id)?.label || id;

@@ -121,7 +121,9 @@ describe("flowchart layout", () => {
       style: { accent: "#38bdf8", fontSize: 11 },
     });
     expect(layout.nodes).toHaveLength(2);
-    expect(layout.edges).toHaveLength(2);
+    // A back-edge is drawn as a stub pair (":out" and ":in"), so check each connection by its id prefix.
+    const drawn = new Set(layout.edges.map((e) => e.id.split(":")[0]));
+    expect([...drawn].sort()).toEqual(["e1", "e2"]);
   });
 
   it("keeps finite dimensions when a back-edge pushes a node down a rank", () => {

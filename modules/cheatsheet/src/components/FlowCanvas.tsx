@@ -3,8 +3,17 @@ import type { FlowchartBlock } from "../schema/cheatsheet";
 import { layoutFlow, SHAPE, PAD, type PlacedNode } from "../lib/flow";
 import { newId } from "../lib/ids";
 
-/** Editor-provided callback: commits a new version of a flowchart as one undo step. */
-export const FlowCommit = createContext<(next: FlowchartBlock) => void>(() => {});
+/** Actions the editor provides to flowcharts on the page and in the sidebar. */
+export interface FlowActionSet {
+  /** Commit a new version of a flowchart as one undo step. */
+  commit(next: FlowchartBlock): void;
+  /** Open the right-click menu at a screen position. flowId is set when the click landed on a flowchart. */
+  menu(x: number, y: number, flowId?: string): void;
+  /** Open the flowchart editor for an existing flowchart. */
+  edit(flowId: string): void;
+}
+
+export const FlowActions = createContext<FlowActionSet>({ commit: () => {}, menu: () => {}, edit: () => {} });
 
 interface Props {
   b: FlowchartBlock;
@@ -26,7 +35,8 @@ const ringStyle =(on: boolean): CSSProperties => ({ outline: on ? "2px solid var
  * to connect them. Each finished gesture is one undo step. Moves and links are written to the file.
  */
 export function FlowView({ b, selected, onSelect }: Props) {
-  const commit = useContext(FlowCommit);
+  const actions = useContext(FlowActions);
+  const commit = actions.commit;
   const svgRef = useRef<SVGSVGElement>(null);
   const gesture = useRef<Gesture | null>(null);
   const [live, setLive] = useState<{ id: string; x: number; y: number } | null>(null);
@@ -157,6 +167,7 @@ export function FlowView({ b, selected, onSelect }: Props) {
   return (
     <svg ref={svgRef} viewBox={`0 0 ${L.width} ${L.height}`} width="100%" role="img" aria-label="Flowchart"
       onClick={(e) => { e.stopPropagation(); onSelect(); }}
+      onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); actions.menu(e.clientX, e.clientY, b.id); }}
       onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
       style={{ display: "block", margin: "0 0 calc(6px * var(--space))", maxWidth: L.width, touchAction: "none", userSelect: "none", ...ringStyle(selected) }}>
       <defs>
